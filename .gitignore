@@ -1,0 +1,9 @@
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+data/raw/
+data/participant_groups.xlsx
+config/ica_components.csv
+config/legacy_ica_components.csv
+output/
