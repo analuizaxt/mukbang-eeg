@@ -10,12 +10,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.stats import rankdata, wilcoxon
+from data_inputs import EEG_CSV, load_eeg
 
                                                             
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_BASE = PROJECT_ROOT / "output"
 BASE_DIR = OUT_BASE / "results" / "factorial_condition_region"
-IN_LONG = BASE_DIR / "condition_region_long.csv"
+BASE_DIR.mkdir(parents=True, exist_ok=True)
+IN_LONG = EEG_CSV
 OUT_CSV = BASE_DIR / "posthoc_condition_region_detailed_with_effect_ci.csv"
 
 BANDS = ["alpha", "beta", "gamma"]
@@ -157,7 +159,7 @@ def paired_wilcoxon_with_effect_ci(sub_a, sub_b, id_col="participant", value_col
 
 
                                                           
-df = pd.read_csv(IN_LONG)
+df = load_eeg(IN_LONG)
 
 required = {"participant", "band", "condition", "region", "log_power"}
 missing = required - set(df.columns)

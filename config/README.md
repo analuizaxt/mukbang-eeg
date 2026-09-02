@@ -12,4 +12,4 @@ timestamp,participant,branch,components,n_channels,sfreq
 - `branch`: `0_60` or `60_100`
 - `components`: Python-style integer list, for example `[0, 2, 5]`
 
-The optional private workbook `data/participant_groups.xlsx` is expected to contain participant identifiers and the experience/preference group assignments used by `scripts/07_questionnaire_effects.py`. Consult `load_groups()` in that script if adapting a differently structured workbook.
+Questionnaire groups are read directly from `data/questionnaire_responses.csv` by `scripts/07_questionnaire_effects.py`, using `participant_id`, `experience_group`, and `video_preference`. Variable definitions are provided in `data/codebook.csv`.

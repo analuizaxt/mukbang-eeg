@@ -11,11 +11,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import wilcoxon
 import pingouin as pg
+from data_inputs import EEG_CSV, load_eeg
 
                                                             
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_BASE = PROJECT_ROOT / "output"
-IN_CSV   = OUT_BASE / "results" / "band_power.csv"
+IN_CSV   = EEG_CSV
 OUT_DIR  = OUT_BASE / "results" / "factorial_condition_region"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -33,7 +34,6 @@ REGIONS = {
 
 BANDS = ["alpha", "beta", "gamma"]
 
-EPS = 1e-12                
 
                                                              
 def holm_correction(pvals):
@@ -53,21 +53,6 @@ def holm_correction(pvals):
 
     out = np.empty(m, dtype=float)
     out[order] = adjusted
-    return out
-
-def to_long(df):
-    rows = []
-    for _, r in df.iterrows():
-        for region, col in REGIONS.items():
-            rows.append({
-                "participant": r["participant"],
-                "band": r["band"],
-                "condition": r["event"],
-                "region": region,
-                "power": r[col],
-            })
-    out = pd.DataFrame(rows)
-    out["log_power"] = np.log10(out["power"].astype(float) + EPS)
     return out
 
 def paired_posthoc_condition(df_band_long, within_region=True):
@@ -142,13 +127,7 @@ def paired_posthoc_condition(df_band_long, within_region=True):
     return pd.DataFrame(rows)
 
                                                           
-df = pd.read_csv(IN_CSV)
-
-                                                    
-df = df[df["event"].isin(CONDITIONS)].copy()
-
-               
-df_long = to_long(df)
+df_long = load_eeg(IN_CSV)
 df_long.to_csv(OUT_DIR / "condition_region_long.csv", index=False)
 
                                                                     

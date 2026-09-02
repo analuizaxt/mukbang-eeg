@@ -23,7 +23,7 @@ LOGS_DIR  = OUT_DIR / "logs";       LOGS_DIR.mkdir(parents=True, exist_ok=True)
 BASES_EDF = [ROOT / "data" / "raw"]
 
                                                                                                
-CSV_ICA_REMOVED = ROOT / "logs" / "ica_components.csv"
+CSV_ICA_REMOVED = ROOT / "config" / "ica_components.csv"
 
                                  
 MONTAGE         = "standard_1020"

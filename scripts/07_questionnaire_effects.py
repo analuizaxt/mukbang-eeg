@@ -12,6 +12,7 @@ import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
 from scipy import stats
+from data_inputs import EEG_CSV, QUESTIONNAIRE_CSV, REGIONS, load_eeg
 
 
                            
@@ -20,21 +21,12 @@ from scipy import stats
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_BASE = PROJECT_ROOT / "output"
-EEG_CSV = OUT_BASE / "results" / "band_power.csv"
-FORM_FILE = PROJECT_ROOT / "data" / "participant_groups.xlsx"
+FORM_FILE = QUESTIONNAIRE_CSV
 
 RESULTS_DIR = OUT_BASE / "results"
+RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 PLOTS_DIR = OUT_BASE / "plots" / "form"
 PLOTS_DIR.mkdir(parents=True, exist_ok=True)
-
-EVENTS_6 = [
-    "baseline",
-    "savory_mukbang",
-    "red_cross_1",
-    "control_video",
-    "red_cross_2",
-    "sweet_mukbang",
-]
 
 EVENTS_3 = [
     "savory_mukbang",
@@ -52,7 +44,7 @@ EVENT_LABELS = {
 }
 
 BANDS = ["alpha", "beta", "gamma"]
-VALUE_COL = "power_mean"
+VALUE_COL = "power"
 
 ALPHA = 0.05
 
@@ -141,29 +133,31 @@ def bh_fdr_adjusted(pvals):
 
 
 def load_groups(path):
-    
-    raw = pd.read_excel(path, sheet_name=0, header=None)
-
-    exp_map = {}
-    pref_map = {}
-
-    for col, label in [(0, "positive"), (1, "negative")]:
-        ids = raw.iloc[2:, col].dropna().tolist()
-        for pid in ids:
-            exp_map[norm_pid(pid)] = label
-
-    for col, label in [(3, "savory"), (4, "sweet"), (5, "none")]:
-        ids = raw.iloc[2:, col].dropna().tolist()
-        for pid in ids:
-            pref_map[norm_pid(pid)] = label
-
-    participants = sorted(set(exp_map) | set(pref_map))
-
-    return pd.DataFrame({
-        "participant": participants,
-        "experience": [exp_map.get(p, np.nan) for p in participants],
-        "preference": [pref_map.get(p, np.nan) for p in participants],
+    raw = pd.read_csv(path)
+    required = {"participant_id", "experience_group", "video_preference"}
+    missing = required - set(raw.columns)
+    if missing:
+        raise ValueError(f"File {path} is missing columns: {sorted(missing)}")
+    preference_map = {
+        "Savory Mukbang": "savory",
+        "Sweet Mukbang": "sweet",
+        "No preference": "none",
+    }
+    for column, allowed in [
+        ("experience_group", {"positive", "negative"}),
+        ("video_preference", set(preference_map)),
+    ]:
+        unknown = set(raw[column].dropna()) - allowed
+        if unknown:
+            raise ValueError(f"Unknown {column} values in {path}: {sorted(unknown)}")
+    groups = pd.DataFrame({
+        "participant": raw["participant_id"].apply(norm_pid),
+        "experience": raw["experience_group"],
+        "preference": raw["video_preference"].map(preference_map),
     })
+    if groups["participant"].isna().any() or groups["participant"].duplicated().any():
+        raise ValueError(f"Missing or duplicate participant IDs in {path}.")
+    return groups
 
 
 def compute_effects(df, group_col, group_a, group_b, events):
@@ -287,12 +281,15 @@ def plot_heatmap(tab, events, title, filename_stem, cbar_label="Cohen's d"):
            
                            
 
-df_eeg = pd.read_csv(EEG_CSV)
+df_eeg = load_eeg(EEG_CSV).rename(columns={"condition": "event"})
 df_eeg["participant"] = df_eeg["participant"].apply(norm_pid)
 
 df_groups = load_groups(FORM_FILE)
 
-df = df_eeg.merge(df_groups, on="participant", how="inner")
+missing_groups = set(df_eeg["participant"]) - set(df_groups["participant"])
+if missing_groups:
+    raise ValueError(f"EEG participants missing from questionnaire: {sorted(missing_groups)}")
+df = df_eeg.merge(df_groups, on="participant", how="inner", validate="many_to_one")
 
 if df.empty:
     raise ValueError("Merge EEG + groups returned no rows. Check participant IDs.")
@@ -305,53 +302,29 @@ print("Participants after merge:", df["participant"].nunique())
                                   
                            
 
-for events, suffix, label in [
-    (EVENTS_6, "6events", "six events"),
-    (EVENTS_3, "main3", "main conditions"),
-]:
-    tab_exp = compute_effects(
-        df=df[df["experience"].isin(["positive", "negative"])].copy(),
-        group_col="experience",
-        group_a="positive",
-        group_b="negative",
-        events=events,
-    )
-
-    out_csv = RESULTS_DIR / f"experience_effect_by_event_band_{suffix}.csv"
-    tab_exp.to_csv(out_csv, index=False)
-
-    plot_heatmap(
-        tab=tab_exp,
-        events=events,
-        title=f"Experience groups: positive vs. negative ({label})",
-        filename_stem=f"experience_effect_heatmap_{suffix}",
-    )
-
-                           
-                             
-                           
-
-for events, suffix, label in [
-    (EVENTS_6, "6events", "six events"),
-    (EVENTS_3, "main3", "main conditions"),
-]:
-    tab_pref = compute_effects(
-        df=df[df["preference"].isin(["savory", "sweet"])].copy(),
-        group_col="preference",
-        group_a="savory",
-        group_b="sweet",
-        events=events,
-    )
-
-    out_csv = RESULTS_DIR / f"preference_effect_by_event_band_{suffix}.csv"
-    tab_pref.to_csv(out_csv, index=False)
-
-    plot_heatmap(
-        tab=tab_pref,
-        events=events,
-        title=f"Preference groups: savory vs. sweet ({label})",
-        filename_stem=f"preference_effect_heatmap_{suffix}",
-    )
+# The public table contains regional power for the three main conditions.
+# Analyze each region separately so each participant contributes once per test.
+for region in REGIONS:
+    regional = df[df["region"] == region].copy()
+    for group_col, group_a, group_b, stem, label in [
+        ("experience", "positive", "negative", "experience", "Experience groups: positive vs. negative"),
+        ("preference", "savory", "sweet", "preference", "Preference groups: savory vs. sweet"),
+    ]:
+        tab = compute_effects(
+            df=regional[regional[group_col].isin([group_a, group_b])].copy(),
+            group_col=group_col,
+            group_a=group_a,
+            group_b=group_b,
+            events=EVENTS_3,
+        )
+        tab.insert(0, "region", region)
+        tab.to_csv(RESULTS_DIR / f"{stem}_effect_by_event_band_main3_{region}.csv", index=False)
+        plot_heatmap(
+            tab=tab,
+            events=EVENTS_3,
+            title=f"{label} ({region})",
+            filename_stem=f"{stem}_effect_heatmap_main3_{region}",
+        )
 
 print("\nFiles generated in:")
 print(PLOTS_DIR)
